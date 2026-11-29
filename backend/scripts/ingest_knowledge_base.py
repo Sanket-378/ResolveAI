@@ -21,9 +21,9 @@ def main() -> None:
     args = parser.parse_args()
 
     processor = DocumentProcessingService()
-    documents, processing_issues = processor.process_all()
-    issues = [{"filename": issue.filename, "message": issue.message} for issue in processing_issues]
-    stats = ChromaService().index(documents, issues)
+    issues = []
+    documents = processor.iter_processed(issues)
+    stats = ChromaService().rebuild(documents, issues)
 
     if not args.quiet:
         for document in documents:

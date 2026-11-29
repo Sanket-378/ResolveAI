@@ -118,7 +118,7 @@ def get_settings() -> Settings:
         gemini_model=os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite"),
         gemini_timeout_ms=_timeout_ms(os.getenv("GEMINI_TIMEOUT_MS", "15000")),
         frontend_origins=_csv_values(os.getenv("CORS_ALLOWED_ORIGINS", os.getenv("FRONTEND_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173"))),
-        embedding_model=os.getenv("EMBEDDING_MODEL", "sentence-transformers/all-MiniLM-L6-v2"),
+        embedding_model=os.getenv("EMBEDDING_MODEL", "models/all-MiniLM-L6-v2-int8"),
         chunk_size=_positive_int(os.getenv("RAG_CHUNK_SIZE", "800"), 800, 4000),
         chunk_overlap=_positive_int(os.getenv("RAG_CHUNK_OVERLAP", "150"), 150, 1000),
         retrieval_k=_positive_int(os.getenv("RAG_RETRIEVAL_K", "5"), 5, 20),

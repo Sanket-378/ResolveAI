@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 
 from app.core.config import Settings, get_settings
-from app.services.chroma_service import ChromaService
+from app.services.chroma_service import ChromaService, INDEX_SCHEMA_VERSION
 from app.services.document_processing_service import DocumentProcessingService
 
 
@@ -22,7 +22,15 @@ def ensure_knowledge_base(settings: Settings | None = None) -> dict:
     selected = settings or get_settings()
     chroma = ChromaService(selected)
     current = chroma.stats()
-    if current.get("status") == "indexed" and current.get("document_count", 0) > 0 and current.get("chunk_count", 0) > 0:
+    metadata = chroma._read_index_metadata() if hasattr(chroma, "_read_index_metadata") else {}
+    if (
+        current.get("status") == "indexed"
+        and current.get("document_count", 0) > 0
+        and current.get("chunk_count", 0) > 0
+        and metadata.get("schema_version") == INDEX_SCHEMA_VERSION
+        and metadata.get("embedding_model") == selected.embedding_model
+        and metadata.get("embedding_dimensions") == 384
+    ):
         return current
 
     processor = DocumentProcessingService(selected)
@@ -31,12 +39,18 @@ def ensure_knowledge_base(settings: Settings | None = None) -> dict:
         logger.warning("knowledge_base_unavailable path=%s reason=no_pdfs", selected.knowledge_base_path)
         return current
 
-    documents, processing_issues = processor.process_all()
-    issues = [{"filename": issue.filename, "message": issue.message} for issue in processing_issues]
-    if not documents:
+    issues: list[dict[str, str]] = []
+    if hasattr(processor, "iter_processed"):
+        documents = processor.iter_processed(issues)
+    else:  # compatibility with lightweight test doubles and older callers
+        documents, processing_issues = processor.process_all()
+        issues = [{"filename": issue.filename, "message": issue.message} for issue in processing_issues]
+    if hasattr(chroma, "rebuild"):
+        rebuilt = chroma.rebuild(documents, issues)
+    else:
+        rebuilt = chroma.index(documents, issues)
+    if rebuilt.get("document_count", 0) == 0:
         logger.warning("knowledge_base_unavailable path=%s reason=pdf_processing_failed issues=%s", selected.knowledge_base_path, len(issues))
         return current
-
-    rebuilt = chroma.index(documents, issues)
     logger.info("knowledge_base_indexed documents=%s chunks=%s dimensions=%s issues=%s", rebuilt.get("document_count"), rebuilt.get("chunk_count"), rebuilt.get("embedding_dimensions"), len(issues))
     return rebuilt

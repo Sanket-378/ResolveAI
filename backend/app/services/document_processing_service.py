@@ -130,3 +130,11 @@ class DocumentProcessingService:
                 issues.append(ProcessingIssue(pdf_path.name, str(exc)))
         return documents, issues
 
+    def iter_processed(self, issues: list[dict[str, str]]):
+        """Yield one PDF at a time; callers can pass each document directly to indexing."""
+        for pdf_path in self.discover_pdfs():
+            try:
+                yield self.process_pdf(pdf_path)
+            except (OSError, fitz.FileDataError, ValueError, RuntimeError) as exc:
+                issues.append({"filename": pdf_path.name, "message": str(exc)})
+

@@ -23,6 +23,7 @@ from app.services.embedding_service import get_embedding_dimension, get_embeddin
 
 COLLECTION_NAME = "resolveai_knowledge_base"
 INDEX_METADATA_FILENAME = "index_metadata.json"
+INDEX_SCHEMA_VERSION = 2
 
 
 @lru_cache(maxsize=8)
@@ -105,20 +106,25 @@ class ChromaService:
             return []
 
     def index(self, documents: list[ProcessedPdf], issues: list[dict[str, str]]) -> dict[str, Any]:
+        return self.rebuild(iter(documents), issues)
+
+    def rebuild(self, documents: Any, issues: list[dict[str, str]]) -> dict[str, Any]:
+        """Rebuild incrementally so only one PDF's chunks need embedding at once."""
         with _database_lock(str(self.settings.chroma_db_path)):
-            all_chunks = [chunk for document in documents for chunk in document.chunks]
-            if all_chunks:
-                self.vector_store().add_documents(all_chunks, ids=[chunk.metadata["chunk_id"] for chunk in all_chunks])
-                indexed_ids = {chunk.metadata["chunk_id"] for chunk in all_chunks}
-                existing_ids = set(self._collection().get(include=[]).get("ids", []))
-                stale_ids = existing_ids - indexed_ids
-                if stale_ids:
-                    self._collection().delete(ids=list(stale_ids))
+            existing_ids = set(self._collection().get(include=[]).get("ids", []))
+            if existing_ids:
+                self._collection().delete(ids=list(existing_ids))
 
             self._invalidate_bm25()
 
-            indexed_documents = [
-                {
+            indexed_documents = []
+            chunk_count = 0
+            for document in documents:
+                chunks = list(document.chunks)
+                if chunks:
+                    self.vector_store().add_documents(chunks, ids=[chunk.metadata["chunk_id"] for chunk in chunks])
+                chunk_count += len(chunks)
+                indexed_documents.append({
                     "document_id": document.document_id,
                     "filename": document.filename,
                     "title": document.title,
@@ -126,13 +132,12 @@ class ChromaService:
                     "fictional": document.fictional,
                     "source_references": list(document.source_references),
                     "fingerprint": document.fingerprint,
-                    "chunk_count": len(document.chunks),
-                }
-                for document in documents
-            ]
+                    "chunk_count": len(chunks),
+                })
             index_metadata = {
+                "schema_version": INDEX_SCHEMA_VERSION,
                 "document_count": len(indexed_documents),
-                "chunk_count": len(all_chunks),
+                "chunk_count": chunk_count,
                 "embedding_model": self.settings.embedding_model,
                 "embedding_dimensions": get_embedding_dimension(self.settings),
                 "documents": indexed_documents,

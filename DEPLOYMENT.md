@@ -11,7 +11,7 @@ In Render, choose **New → Blueprint** and select the `Sanket-378/ResolveAI` re
 | Runtime | Python 3 |
 | Plan | Free |
 | Root directory | `backend` |
-| Build command | `pip install -r requirements.txt && python scripts/ingest_knowledge_base.py --quiet` |
+| Build command | `pip install -r requirements.txt && python scripts/download_embedding_model.py && python scripts/ingest_knowledge_base.py --quiet` |
 | Start command | `python -m uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1` |
 | Health check path | `/api/health` |
 
@@ -30,7 +30,7 @@ Set these Render environment variables:
 | `COOKIE_SAMESITE` | `none` |
 | `DEMO_ENABLED` | `true` |
 
-The exact optional overrides currently read by the backend are `JWT_ACCESS_TOKEN_EXPIRE_MINUTES=60`, `ACCESS_COOKIE_NAME=resolveai_access`, `CSRF_COOKIE_NAME=resolveai_csrf`, `DEMO_SESSION_EXPIRE_MINUTES=60`, `REGISTRATION_RATE_LIMIT=3`, `REGISTRATION_RATE_WINDOW_SECONDS=3600`, `LOGIN_RATE_LIMIT=5`, `LOGIN_RATE_WINDOW_SECONDS=60`, `DEMO_RATE_LIMIT=3`, `DEMO_RATE_WINDOW_SECONDS=3600`, `EMPLOYEE_AI_PER_MINUTE=10`, `EMPLOYEE_AI_PER_DAY=30`, `DEMO_AI_PER_MINUTE=3`, `DEMO_AI_PER_DAY=10`, `GLOBAL_GEMINI_DAILY_BUDGET=100`, `GEMINI_CONCURRENCY_LIMIT=2`, `GEMINI_TIMEOUT_MS=15000`, `GEMINI_RETRY_ATTEMPTS=2`, and `GEMINI_RETRY_BASE_MS=250`. The RAG defaults are `EMBEDDING_MODEL=sentence-transformers/all-MiniLM-L6-v2`, `RAG_CHUNK_SIZE=800`, `RAG_CHUNK_OVERLAP=150`, `RAG_RETRIEVAL_K=5`, `RAG_MAX_DISTANCE=0.65`, `RAG_SEMANTIC_CANDIDATES=15`, `RAG_BM25_CANDIDATES=15`, `RAG_RRF_K=60`, `RAG_BM25_WEIGHT=1.0`, `RAG_SEMANTIC_WEIGHT=1.0`, and `AGENT_MAX_ITERATIONS=3`. The default `TICKET_DB_PATH` and `CHROMA_DB_PATH` are repository-anchored and need no Render override. Do not set `VITE_*`, `GOOGLE_API_KEY`, JWT secrets, or administrator passwords in GitHub Actions variables.
+The exact optional overrides currently read by the backend are `JWT_ACCESS_TOKEN_EXPIRE_MINUTES=60`, `ACCESS_COOKIE_NAME=resolveai_access`, `CSRF_COOKIE_NAME=resolveai_csrf`, `DEMO_SESSION_EXPIRE_MINUTES=60`, `REGISTRATION_RATE_LIMIT=3`, `REGISTRATION_RATE_WINDOW_SECONDS=3600`, `LOGIN_RATE_LIMIT=5`, `LOGIN_RATE_WINDOW_SECONDS=60`, `DEMO_RATE_LIMIT=3`, `DEMO_RATE_WINDOW_SECONDS=3600`, `EMPLOYEE_AI_PER_MINUTE=10`, `EMPLOYEE_AI_PER_DAY=30`, `DEMO_AI_PER_MINUTE=3`, `DEMO_AI_PER_DAY=10`, `GLOBAL_GEMINI_DAILY_BUDGET=100`, `GEMINI_CONCURRENCY_LIMIT=2`, `GEMINI_TIMEOUT_MS=15000`, `GEMINI_RETRY_ATTEMPTS=2`, and `GEMINI_RETRY_BASE_MS=250`. The RAG defaults are `EMBEDDING_MODEL=models/all-MiniLM-L6-v2-int8`, `EMBEDDING_MODEL_REPO=Xenova/all-MiniLM-L6-v2`, `RAG_CHUNK_SIZE=800`, `RAG_CHUNK_OVERLAP=150`, `RAG_RETRIEVAL_K=5`, `RAG_MAX_DISTANCE=0.65`, `RAG_SEMANTIC_CANDIDATES=15`, `RAG_BM25_CANDIDATES=15`, `RAG_RRF_K=60`, `RAG_BM25_WEIGHT=1.0`, `RAG_SEMANTIC_WEIGHT=1.0`, and `AGENT_MAX_ITERATIONS=3`. The default `TICKET_DB_PATH` and `CHROMA_DB_PATH` are repository-anchored and need no Render override. Do not set `VITE_*`, `GOOGLE_API_KEY`, JWT secrets, or administrator passwords in GitHub Actions variables.
 
 After the first successful deploy, verify:
 
@@ -76,7 +76,7 @@ Because the fallback is memory-only, a browser refresh may require signing in ag
 - Render free services sleep when idle, so the first request can be slow.
 - Render's free filesystem is ephemeral; SQLite data and generated Chroma data are not durable cloud storage.
 - One Uvicorn worker is intentional because the limiter and proposal state are process-local.
-- Sentence Transformers, PyTorch, and Chroma are loaded lazily and cached once per process. No compatible Linux/RAM measurement was available in this Windows workspace; Render's 512 MB memory compatibility remains unverified. If Render reports an out-of-memory restart, do not add workers; review the service logs before changing the embedding implementation.
+- Production uses one CPU-only INT8 ONNX MiniLM session with the lightweight `tokenizers` package; PyTorch, Transformers, and Sentence Transformers are not installed. Chroma and BM25 remain in-process and cached once per worker. No compatible Linux/RAM measurement was available in this Windows workspace; Render's 512 MB memory compatibility remains unverified.
 - If the build fails during ingestion, inspect the model-download and Chroma lines in the Render build log and rerun the deploy; the PDFs remain in the repository.
 - If the browser reports CORS errors, confirm `CORS_ALLOWED_ORIGINS` is exactly `https://sanket-378.github.io` with no path or trailing slash.
 - If the frontend reports a missing API URL, create the repository variable `VITE_API_BASE_URL` and rerun the workflow.
