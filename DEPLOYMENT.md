@@ -15,7 +15,7 @@ In Render, choose **New → Blueprint** and select the `Sanket-378/ResolveAI` re
 | Start command | `python -m uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1` |
 | Health check path | `/api/health` |
 
-The build command installs dependencies and creates the Chroma index from the committed PDFs. The index is not rebuilt per request. Render's filesystem is ephemeral, so a restart or redeploy can lose SQLite users/tickets and generated Chroma data; the next build recreates the knowledge index, while users and tickets must be registered again for a demo.
+The build command installs dependencies and creates the Chroma index from the committed PDFs. The backend also checks for an empty index during startup and rebuilds it from the committed PDFs, so a Render restart can recover the knowledge base without rebuilding on every chat request. Render's filesystem is ephemeral, so a restart or redeploy can still lose SQLite users/tickets and generated Chroma data; the next build or startup recovery recreates the knowledge index, while users and tickets must be registered again for a demo.
 
 Set these Render environment variables:
 

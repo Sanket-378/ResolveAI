@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 from app.api.routes import router
 from app.core.config import get_settings
 from app.services.database import initialize_database
+from app.services.knowledge_base_service import ensure_knowledge_base
 
 settings = get_settings()
 initialize_database(settings)
@@ -24,6 +25,11 @@ fastapi_app = FastAPI(
     docs_url=None if settings.app_env == "production" else "/docs",
     redoc_url=None if settings.app_env == "production" else "/redoc",
 )
+
+
+@fastapi_app.on_event("startup")
+def initialize_knowledge_base() -> None:
+    ensure_knowledge_base(settings)
 
 
 @fastapi_app.middleware("http")

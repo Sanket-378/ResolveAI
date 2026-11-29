@@ -176,3 +176,37 @@ def test_knowledge_base_stats_and_documents_are_persisted():
     assert stats_response.json()["embedding_dimensions"] == 384
     assert len(documents_response.json()) == 15
 
+
+def test_empty_knowledge_base_rebuilds_from_committed_pdfs(monkeypatch):
+    from types import SimpleNamespace
+
+    from app.services import knowledge_base_service
+
+    class EmptyChroma:
+        def __init__(self, settings):
+            self.settings = settings
+
+        def stats(self):
+            return {"status": "empty", "document_count": 0, "chunk_count": 0}
+
+        def index(self, documents, issues):
+            assert documents == ["processed-pdf"]
+            assert issues == []
+            return {"status": "indexed", "document_count": 15, "chunk_count": 78, "embedding_dimensions": 384}
+
+    class PdfProcessor:
+        def __init__(self, settings):
+            self.settings = settings
+
+        def discover_pdfs(self):
+            return ["one.pdf"]
+
+        def process_all(self):
+            return ["processed-pdf"], []
+
+    monkeypatch.setattr(knowledge_base_service, "ChromaService", EmptyChroma)
+    monkeypatch.setattr(knowledge_base_service, "DocumentProcessingService", PdfProcessor)
+    result = knowledge_base_service.ensure_knowledge_base(SimpleNamespace(knowledge_base_path="backend/knowledge_base"))
+    assert result["document_count"] == 15
+    assert result["chunk_count"] == 78
+
