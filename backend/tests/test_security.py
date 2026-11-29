@@ -67,6 +67,20 @@ def test_in_memory_bearer_fallback_requires_csrf_for_mutations():
     assert client.post("/api/agent/confirm", json={"conversation_id": "missing", "proposal_id": "missing", "action": "cancel"}, headers=headers).status_code == 409
 
 
+def test_production_style_bearer_preflight_allows_required_headers():
+    response = _client().options(
+        "/api/agent/chat",
+        headers={
+            "Origin": "http://localhost:5173",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "authorization,content-type,x-csrf-token",
+        },
+    )
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == "http://localhost:5173"
+    assert "Authorization" in response.headers["access-control-allow-headers"]
+
+
 def test_demo_session_is_employee_scoped_and_has_expiry():
     client = _client()
     response = client.post("/api/auth/demo")

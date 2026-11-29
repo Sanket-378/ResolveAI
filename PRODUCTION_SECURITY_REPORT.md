@@ -147,6 +147,16 @@ The direct/proxy comparison was:
 
 No API key, model, authentication, authorization, CSRF, rate-limit, or proxy security setting was weakened.
 
+## Live deployment CORS/authentication diagnosis
+
+The deployed Render service was tested at `https://resolveai-wmpx.onrender.com` with the GitHub Pages origin `https://sanket-378.github.io`. The configured origin itself is correct: an unauthenticated health preflight returned 200 with the exact allowed origin and credentials enabled. Preflights requesting `authorization,content-type,x-csrf-token` returned HTTP 400 `Disallowed CORS headers` because the deployed CORS allow-list omitted `Authorization`.
+
+The frontend had a second integration defect. Its request builder always sent `Content-Type: application/json`, including public GET requests, and its non-GET header branch replaced the original headers object, dropping the in-memory bearer `Authorization` header from POST requests. This explained why public health worked before login while protected browser requests failed after login. The backend already issued and validated the short-lived bearer token; Gemini and the authentication secret were not the cause.
+
+The correction adds `Authorization` to FastAPI's explicit CORS headers, omits JSON headers from GET requests, omits bearer authentication from public health/auth calls, and merges bearer plus CSRF headers correctly for protected requests. Cookie-authenticated mutations still require the CSRF cookie/header pair; bearer mutations still require the CSRF header. No endpoint was made public and no wildcard credentialed CORS was introduced.
+
+Before the correction is deployed, live direct diagnostics showed demo login and bearer `/api/auth/me`, knowledge-base stats/documents, and agent chat can work when CORS is bypassed by a non-browser client. The deployed knowledge-base stats currently reported zero indexed documents, so live citations cannot be claimed until the service is redeployed with the configured build-time ingestion and verified again. Local RAG evaluation and regression tests remain passing.
+
 Final Phase 10.1.3 end-to-end verification against the current backend completed with one temporary employee account and no ticket approval: password-policy question 200 with `search_knowledge_base` and citations; VPN troubleshooting 200 with retrieval, classification, and business-impact tools; critical-response question 200 with citations; company-wide VPN outage 200 with retrieval, classification, impact, priority, escalation, and proposal tools, priority `Critical`, target `15 minutes`, and a pending proposal. The temporary account was removed afterward and the existing ticket count remained 3. The same authenticated current application also returned a real Gemini-generated response during the independent API test.
 
 The currently running Vite process continues to proxy `/api` to port 8000 correctly, as confirmed by direct/proxy health checks and authenticated requests reaching the stale listener. After the stale port owner is released, restart the backend on port 8000; no frontend configuration change is required.

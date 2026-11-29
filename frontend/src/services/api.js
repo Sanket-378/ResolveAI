@@ -11,13 +11,15 @@ async function request(path, options = {}) {
   const method = (options.method || "GET").toUpperCase();
   const csrfCookie = typeof document !== "undefined" ? document.cookie.split("; ").find((item) => item.startsWith("resolveai_csrf="))?.split("=").slice(1).join("=") : "";
   const csrf = csrfToken || csrfCookie;
-  const authorization = accessToken ? { Authorization: `Bearer ${accessToken}` } : {};
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    headers: { "Content-Type": "application/json", ...authorization, ...(options.headers || {}) },
-    credentials: "include",
-    ...(method !== "GET" && csrf ? { headers: { "Content-Type": "application/json", "X-CSRF-Token": decodeURIComponent(csrf), ...(options.headers || {}) } } : {}),
-    ...options,
-  });
+  const publicPath = new Set(["/api/health", "/api/auth/register", "/api/auth/login", "/api/auth/demo", "/api/auth/logout"]).has(path);
+  const { headers: optionHeaders, ...requestOptions } = options;
+  const headers = {
+    ...(method !== "GET" ? { "Content-Type": "application/json" } : {}),
+    ...(!publicPath && accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+    ...(method !== "GET" && csrf ? { "X-CSRF-Token": decodeURIComponent(csrf) } : {}),
+    ...(optionHeaders || {}),
+  };
+  const response = await fetch(`${API_BASE_URL}${path}`, { ...requestOptions, headers, credentials: "include" });
   const payload = await response.json().catch(() => ({}));
   if (payload.csrf_token) csrfToken = payload.csrf_token;
   if (payload.access_token) accessToken = payload.access_token;
