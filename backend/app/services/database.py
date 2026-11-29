@@ -9,6 +9,22 @@ from app.core.config import Settings, get_settings
 
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    full_name TEXT NOT NULL,
+    email TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'EMPLOYEE' CHECK (role IN ('EMPLOYEE', 'ADMIN')),
+    account_status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (account_status IN ('ACTIVE', 'DISABLED')),
+    account_type TEXT NOT NULL DEFAULT 'REGISTERED' CHECK (account_type IN ('REGISTERED', 'DEMO')),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    expires_at TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
+CREATE INDEX IF NOT EXISTS idx_users_account_type_expiry ON users(account_type, expires_at);
+
 CREATE TABLE IF NOT EXISTS tickets (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     ticket_id TEXT NOT NULL UNIQUE,
@@ -27,7 +43,8 @@ CREATE TABLE IF NOT EXISTS tickets (
     status TEXT NOT NULL DEFAULT 'Open' CHECK (status IN ('Open', 'In Progress', 'Pending', 'Resolved', 'Closed')),
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
-    resolved_at TEXT
+    resolved_at TEXT,
+    owner_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL
 );
 
 CREATE TABLE IF NOT EXISTS ticket_history (
@@ -64,5 +81,14 @@ def initialize_database(settings: Settings | None = None) -> None:
     connection = connect(settings)
     try:
         connection.executescript(SCHEMA)
+        _migrate_legacy_schema(connection)
     finally:
         connection.close()
+
+
+def _migrate_legacy_schema(connection: sqlite3.Connection) -> None:
+    """Add Phase 10.1 columns without rewriting or deleting existing tickets."""
+    columns = {row[1] for row in connection.execute("PRAGMA table_info(tickets)").fetchall()}
+    if "owner_user_id" not in columns:
+        connection.execute("ALTER TABLE tickets ADD COLUMN owner_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL")
+    connection.execute("CREATE INDEX IF NOT EXISTS idx_tickets_owner_user ON tickets(owner_user_id)")

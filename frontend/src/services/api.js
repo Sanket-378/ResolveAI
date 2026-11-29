@@ -1,16 +1,46 @@
-export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000").replace(/\/+$/, "");
+// Local Vite development uses a same-origin /api proxy. Set VITE_API_BASE_URL
+// only when the frontend and backend are intentionally hosted separately.
+const configuredApiBase = (import.meta.env.VITE_API_BASE_URL || "").trim().replace(/\/+$/, "");
+export const API_BASE_URL = configuredApiBase.replace(/\/api$/i, "");
+let csrfToken = "";
+let accessToken = "";
+
+export function clearAccessToken() { accessToken = ""; }
 
 async function request(path, options = {}) {
+  const method = (options.method || "GET").toUpperCase();
+  const csrfCookie = typeof document !== "undefined" ? document.cookie.split("; ").find((item) => item.startsWith("resolveai_csrf="))?.split("=").slice(1).join("=") : "";
+  const csrf = csrfToken || csrfCookie;
+  const authorization = accessToken ? { Authorization: `Bearer ${accessToken}` } : {};
   const response = await fetch(`${API_BASE_URL}${path}`, {
-    headers: { "Content-Type": "application/json", ...(options.headers || {}) },
+    headers: { "Content-Type": "application/json", ...authorization, ...(options.headers || {}) },
+    credentials: "include",
+    ...(method !== "GET" && csrf ? { headers: { "Content-Type": "application/json", "X-CSRF-Token": decodeURIComponent(csrf), ...(options.headers || {}) } } : {}),
     ...options,
   });
   const payload = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(payload.detail || "ResolveAI could not complete that request.");
+  if (payload.csrf_token) csrfToken = payload.csrf_token;
+  if (payload.access_token) accessToken = payload.access_token;
+  if (path === "/api/auth/logout" && response.ok) { csrfToken = ""; accessToken = ""; }
+  if (response.status === 401) {
+    accessToken = "";
+    if (!path.startsWith("/api/auth/")) globalThis.dispatchEvent(new CustomEvent("resolveai:unauthorized"));
+  }
+  if (!response.ok) {
+    const error = new Error(payload.detail || "ResolveAI could not complete that request.");
+    error.status = response.status;
+    throw error;
+  }
   return payload;
 }
 
 export const api = {
+  authMe: () => request("/api/auth/me"),
+  login: (body) => request("/api/auth/login", { method: "POST", body: JSON.stringify(body) }),
+  register: (body) => request("/api/auth/register", { method: "POST", body: JSON.stringify(body) }),
+  demoLogin: () => request("/api/auth/demo", { method: "POST", body: JSON.stringify({}) }),
+  logout: () => request("/api/auth/logout", { method: "POST", body: JSON.stringify({}) }),
+  adminUsers: () => request("/api/admin/users"),
   health: () => request("/api/health"),
   knowledgeStats: () => request("/api/knowledge-base/stats"),
   knowledgeDocuments: () => request("/api/knowledge-base/documents"),

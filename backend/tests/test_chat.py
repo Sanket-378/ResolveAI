@@ -6,9 +6,10 @@ from app.services.gemini_service import GeminiService, GeminiServiceError
 from app.services.chroma_service import RetrievedChunk
 from app.services.rag_service import RAGResponse, RAGService
 from app.api import routes
+from tests.helpers import authenticated_client
 
 
-client = TestClient(app)
+client = authenticated_client()
 
 
 def test_health_does_not_call_gemini(monkeypatch):

@@ -47,6 +47,7 @@ class TicketProposal(BaseModel):
     troubleshooting_attempted: list[str] = Field(default_factory=list)
     citations: list[dict[str, Any]] = Field(default_factory=list)
     ticket_id: str | None = None
+    owner_id: int | None = None
 
 
 class AgentState(TypedDict, total=False):
@@ -77,3 +78,5 @@ class AgentState(TypedDict, total=False):
     selected_tools: list[str]
     iteration_count: int
     clarification_required: bool
+    owner_id: int | None
+    gemini_error_code: str | None

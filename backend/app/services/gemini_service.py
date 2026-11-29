@@ -3,12 +3,17 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import random
+import time
 from typing import Iterable
 
+import httpx
 from google import genai
 from google.genai import errors, types
 
 from app.core.config import Settings, get_settings
+from app.core.diagnostics import logger, sanitize
+from app.services.security import RateLimitExceeded, gemini_budget
 
 
 SYSTEM_INSTRUCTION = """You are ResolveAI, a professional enterprise IT support assistant.
@@ -53,6 +58,74 @@ class GeminiService:
         return self._client
 
     @staticmethod
+    def _status_code(exc: Exception) -> int | None:
+        value = getattr(exc, "code", None) or getattr(exc, "status_code", None)
+        try:
+            return int(value) if value is not None else None
+        except (TypeError, ValueError):
+            return None
+
+    @staticmethod
+    def _retry_after(exc: Exception) -> float | None:
+        response = getattr(exc, "response", None)
+        headers = getattr(response, "headers", None)
+        if not headers:
+            return None
+        value = headers.get("Retry-After") or headers.get("retry-after")
+        try:
+            return max(0.0, min(float(value), 10.0)) if value is not None else None
+        except (TypeError, ValueError):
+            return None
+
+    def _should_retry(self, exc: Exception) -> bool:
+        status = self._status_code(exc)
+        return status in {408, 500, 502, 503, 504} or isinstance(exc, (errors.ServerError, TimeoutError, OSError, httpx.TimeoutException, httpx.NetworkError))
+
+    def _sleep_before_retry(self, exc: Exception, attempt: int) -> None:
+        retry_after = self._retry_after(exc)
+        delay = retry_after if retry_after is not None else min(3.0, (self.settings.gemini_retry_base_ms / 1000) * (2**attempt) + random.uniform(0, 0.1))
+        time.sleep(delay)
+
+    def _map_error(self, exc: Exception, purpose: str) -> GeminiServiceError:
+        status = self._status_code(exc)
+        if status in {401, 403}:
+            return GeminiServiceError("invalid_credentials", "Gemini could not authenticate this request. Check GOOGLE_API_KEY.")
+        if status == 404:
+            return GeminiServiceError("model_unavailable", "The configured Gemini model is unavailable to this API account.")
+        if status == 429:
+            return GeminiServiceError("provider_quota", "Gemini rejected the request because its provider quota or rate limit was reached.")
+        if status == 400:
+            return GeminiServiceError("invalid_request", f"Gemini rejected the {purpose} request configuration. Check the model and tool schema.")
+        if status in {408, 500, 502, 503, 504} or isinstance(exc, errors.ServerError):
+            return GeminiServiceError("upstream_unavailable", "Gemini is temporarily unavailable. Please try again shortly.")
+        if isinstance(exc, httpx.TimeoutException) or isinstance(exc, TimeoutError):
+            return GeminiServiceError("timeout", "Gemini did not respond in time. Please try again shortly.")
+        if isinstance(exc, (httpx.NetworkError, OSError)):
+            return GeminiServiceError("network_error", "The AI service could not be reached. Please try again.")
+        return GeminiServiceError("api_error", f"Gemini could not complete the {purpose} request. Please try again.")
+
+    def _call_with_retry(self, operation, purpose: str):
+        last_error: Exception | None = None
+        for attempt in range(self.settings.gemini_retry_attempts):
+            try:
+                logger.info("gemini_request_start purpose=%s model=%s attempt=%s", purpose, self.settings.gemini_model, attempt + 1)
+                with gemini_budget.call(self.settings):
+                    response = operation()
+                logger.info("gemini_request_complete purpose=%s model=%s attempt=%s", purpose, self.settings.gemini_model, attempt + 1)
+                return response
+            except RateLimitExceeded as exc:
+                logger.warning("gemini_request_rejected purpose=%s model=%s error_code=quota_exceeded", purpose, self.settings.gemini_model)
+                raise GeminiServiceError("quota_exceeded", "The AI request budget is temporarily exhausted. Please try again later.") from exc
+            except Exception as exc:
+                last_error = exc
+                logger.error("gemini_request_failure purpose=%s model=%s attempt=%s upstream_status=%s exception_type=%s exception=%r", purpose, self.settings.gemini_model, attempt + 1, self._status_code(exc), type(exc).__name__, sanitize(exc))
+                if self._should_retry(exc) and attempt + 1 < self.settings.gemini_retry_attempts:
+                    self._sleep_before_retry(exc, attempt)
+                    continue
+                raise self._map_error(exc, purpose) from exc
+        raise self._map_error(last_error or RuntimeError("Unknown Gemini failure"), purpose)
+
+    @staticmethod
     def _contents(history: Iterable[ChatTurn], message: str) -> list[types.Content]:
         contents = [
             types.Content(role="model" if turn.role == "assistant" else "user", parts=[types.Part.from_text(text=turn.content)])
@@ -63,8 +136,8 @@ class GeminiService:
 
     def generate_response(self, message: str, history: Iterable[ChatTurn] = (), system_instruction: str | None = None) -> str:
         client = self._get_client()
-        try:
-            response = client.models.generate_content(
+        response = self._call_with_retry(
+            lambda: client.models.generate_content(
                 model=self.settings.gemini_model,
                 contents=self._contents(history, message),
                 config=types.GenerateContentConfig(
@@ -72,20 +145,9 @@ class GeminiService:
                     temperature=0.2,
                     max_output_tokens=700,
                 ),
-            )
-        except errors.ClientError as exc:
-            status = getattr(exc, "code", None) or getattr(exc, "status_code", None)
-            if status in {401, 403}:
-                raise GeminiServiceError("invalid_credentials", "Gemini could not authenticate this request. Check GOOGLE_API_KEY.") from exc
-            if status == 429:
-                raise GeminiServiceError("rate_limited", "Gemini is temporarily rate-limited. Please try again shortly.") from exc
-            if status == 404:
-                raise GeminiServiceError("model_unavailable", "The configured Gemini model is unavailable to this API account.") from exc
-            raise GeminiServiceError("api_error", "Gemini could not complete the request. Please try again.") from exc
-        except (errors.ServerError, TimeoutError, OSError) as exc:
-            raise GeminiServiceError("upstream_unavailable", "Gemini is temporarily unavailable. Please try again shortly.") from exc
-        except Exception as exc:
-            raise GeminiServiceError("network_error", "The AI service could not be reached. Please try again.") from exc
+            ),
+            "text generation",
+        )
 
         text = (getattr(response, "text", None) or "").strip()
         if not text:
@@ -97,7 +159,10 @@ class GeminiService:
         client = self._get_client()
         try:
             function_declarations = [types.FunctionDeclaration(**declaration) for declaration in declarations]
-            response = client.models.generate_content(
+        except (TypeError, ValueError) as exc:
+            raise GeminiServiceError("invalid_tool_declaration", "ResolveAI could not validate the support tool schema.") from exc
+        response = self._call_with_retry(
+            lambda: client.models.generate_content(
                 model=self.settings.gemini_model,
                 contents=self._contents(history, message),
                 config=types.GenerateContentConfig(
@@ -111,18 +176,17 @@ class GeminiService:
                     temperature=0,
                     max_output_tokens=300,
                 ),
-            )
-        except errors.ClientError as exc:
-            status = getattr(exc, "code", None) or getattr(exc, "status_code", None)
-            if status in {401, 403}:
-                raise GeminiServiceError("invalid_credentials", "Gemini could not authenticate this request. Check GOOGLE_API_KEY.") from exc
-            if status == 429:
-                raise GeminiServiceError("rate_limited", "Gemini is temporarily rate-limited. Please try again shortly.") from exc
-            raise GeminiServiceError("api_error", "Gemini could not select a support tool.") from exc
-        except (errors.ServerError, TimeoutError, OSError) as exc:
-            raise GeminiServiceError("upstream_unavailable", "Gemini is temporarily unavailable. Please try again shortly.") from exc
-        except Exception as exc:
-            raise GeminiServiceError("network_error", "The AI service could not select a support tool.") from exc
+            ),
+            "tool selection",
+        )
         calls = getattr(response, "function_calls", None) or []
-        return [{"name": call.name, "args": dict(call.args or {})} for call in calls]
+        try:
+            parsed = []
+            for call in calls:
+                if not call.name:
+                    raise ValueError("function call name is missing")
+                parsed.append({"name": call.name, "args": dict(call.args or {})})
+            return parsed
+        except (AttributeError, TypeError, ValueError) as exc:
+            raise GeminiServiceError("malformed_response", "Gemini returned an invalid support tool response.") from exc
 

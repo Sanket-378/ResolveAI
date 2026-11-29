@@ -23,6 +23,7 @@ Unlike a traditional chatbot, ResolveAI combines document retrieval, Gemini, Lan
 - [Project structure](#project-structure)
 - [Installation and setup](#installation-and-setup)
 - [API endpoints](#api-endpoints)
+- [Phase 10.1 security](#phase-101-security)
 - [Application Screenshots](#application-screenshots)
 - [Testing and evaluation](#testing-and-evaluation)
 - [Advantages](#advantages)
@@ -373,7 +374,7 @@ npm install
 cd ..
 ```
 
-`VITE_API_BASE_URL` defaults to `http://127.0.0.1:8000`.
+For local development, `VITE_API_BASE_URL` is intentionally empty so Vite proxies same-origin `/api` requests from `http://localhost:5173` to `http://127.0.0.1:8000`. Set it to the HTTPS backend origin only when the frontend and backend are hosted separately.
 
 Important environment variables include:
 
@@ -382,7 +383,7 @@ Important environment variables include:
 | `GOOGLE_API_KEY` | Server-side Gemini credential; keep it secret. | Required for live Gemini calls |
 | `GEMINI_MODEL` | Configurable Gemini model name. | `gemini-3.5-flash-lite` in `.env.example` |
 | `FRONTEND_ORIGINS` | Allowed local frontend origins. | `http://localhost:5173,http://127.0.0.1:5173` |
-| `VITE_API_BASE_URL` | Backend URL used by React. | `http://127.0.0.1:8000` |
+| `VITE_API_BASE_URL` | Optional backend URL; leave blank for the local Vite proxy. | blank locally; `https://api.example.com` when split |
 | `EMBEDDING_MODEL` | Local embedding model. | `sentence-transformers/all-MiniLM-L6-v2` |
 | `RAG_CHUNK_SIZE` / `RAG_CHUNK_OVERLAP` | Text splitting configuration. | `800` / `150` |
 | `RAG_RETRIEVAL_K` | Final retrieval count. | `5` |
@@ -415,10 +416,14 @@ Frontend terminal:
 
 ```powershell
 cd frontend
-npm run dev
+npm.cmd run dev -- --host localhost
 ```
 
-Open `http://localhost:5173`. Swagger UI is available at `http://127.0.0.1:8000/docs`.
+Open `http://localhost:5173`. The local Vite proxy keeps browser authentication same-origin. Swagger UI is available at `http://127.0.0.1:8000/docs` in development.
+
+### Free deployment
+
+Deployment preparation for GitHub Pages and a free Render backend is documented in [DEPLOYMENT.md](DEPLOYMENT.md). The intended public frontend URL is `https://sanket-378.github.io/ResolveAI/`; configure the Render HTTPS origin as the GitHub Actions repository variable `VITE_API_BASE_URL`. The cloud demo uses one backend worker, an automatically built Chroma index, and ephemeral SQLite/Chroma storage, so cloud users and tickets can be lost after a free-service restart.
 
 ## API endpoints
 
@@ -436,6 +441,25 @@ Open `http://localhost:5173`. Swagger UI is available at `http://127.0.0.1:8000/
 | GET | `/api/tickets/{ticket_id}` | Ticket details. |
 | PATCH | `/api/tickets/{ticket_id}/status` | Validated status update and optional note. |
 | GET | `/api/tickets/{ticket_id}/history` | Ticket activity history. |
+
+## Phase 10.1 security
+
+ResolveAI now uses lightweight authentication suitable for a free portfolio deployment: Argon2 password hashing through `pwdlib`, short-lived JWT access sessions in HttpOnly cookies, a separate CSRF cookie/header check for state-changing requests, normalized unique emails, and server-side role checks. Authentication is required for chat, agent, ticket, knowledge-base, and administrative endpoints; `/api/health`, registration, login, logout, and controlled demo-session creation remain public.
+
+Public registration always creates an `EMPLOYEE`. Administrators are created locally with the environment-backed management script, so credentials are never hardcoded:
+
+```powershell
+$env:ADMIN_FULL_NAME = "ResolveAI Administrator"
+$env:ADMIN_EMAIL = "admin@example.com"
+$env:ADMIN_PASSWORD = "use-a-long-random-password"
+.\backend\.venv\Scripts\python.exe backend\scripts\create_admin.py
+```
+
+Existing tickets are preserved during the idempotent migration. A nullable `owner_user_id` is added to the existing `tickets` table; legacy ownerless tickets remain visible to administrators only and are hidden from registered employees. New approved tickets are owned by the authenticated user. Demo cleanup deletes only expired demo users and their tickets.
+
+The process-local rate limiter uses conservative configurable defaults for registration, login, demo sessions, employee/demo AI calls, and the global Gemini budget. It intentionally ignores untrusted forwarding headers for IP identity. Run one backend worker until a shared rate-limit store is introduced.
+
+See [PRODUCTION_SECURITY_REPORT.md](PRODUCTION_SECURITY_REPORT.md) for the authentication architecture, ownership model, migration behavior, configuration, testing results, and remaining deployment limitations.
 
 ## Application Screenshots
 
@@ -550,7 +574,7 @@ These are design benefits; no business productivity improvement has been measure
 - Gemini requires a valid API key, network access, and an available model.
 - AI responses and priorities require human review.
 - This is a local single-user demonstration.
-- Authentication and authorization are not implemented.
+- Authentication and authorization are implemented for the portfolio demo, with short-lived sessions, CSRF checks, role checks, and owner-scoped tickets.
 - Production deployment needs rate limiting, monitoring, audit identity, secret rotation, persistent shared storage, and stronger operational controls.
 - Browser-based responsive and accessibility verification is still required.
 
@@ -569,4 +593,4 @@ These are future features, not current functionality:
 
 ResolveAI combines Generative AI, Gemini, RAG, LangGraph, and SQLite into an intelligent IT-support workflow. It can explain technical issues using local evidence, apply fictional policy guidance to support decisions, and prepare durable tickets while keeping ticket creation under explicit human control.
 
-The project is suitable for a local portfolio demonstration. It should not be presented as production-ready until authentication, deployment security, operational monitoring, browser validation, and reliable real-Gemini availability are addressed.
+The project is prepared for a free portfolio deployment using GitHub Pages and Render. It remains a demonstration application: free-tier storage is temporary, cold starts are expected, and it is not an enterprise production helpdesk.

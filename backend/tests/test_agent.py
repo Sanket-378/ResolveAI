@@ -11,9 +11,10 @@ from app.services.agent_models import TicketProposal
 from app.services.agent_tools import _assess_priority, _classify_issue, _extract_business_impact, _search_knowledge_base
 from app.services.chroma_service import RetrievedChunk
 from app.services.gemini_service import ChatTurn, GeminiServiceError
+from tests.helpers import authenticated_client
 
 
-client = TestClient(app)
+client = authenticated_client()
 
 
 def test_classification_and_policy_priority_are_structured():
@@ -140,6 +141,47 @@ def test_agent_graph_uses_safe_fallback_without_gemini(monkeypatch):
     assert "affected service" in state["final_response"]
 
 
+def test_agent_falls_back_to_local_rag_when_tool_selection_is_temporarily_unavailable(monkeypatch):
+    chunk = RetrievedChunk(
+        "policy-page-1",
+        "Password resets require identity verification and the approved self-service workflow.",
+        "Password Reset Policy",
+        "Password_Reset_Policy.pdf",
+        "policies",
+        1,
+        True,
+        (),
+        0.2,
+        0.8,
+        "POLICY-IT-002",
+    )
+
+    class FakeChroma:
+        def retrieve(self, query, k=5):
+            return [chunk]
+
+    monkeypatch.setattr("app.services.agent_tools._CHROMA", FakeChroma())
+
+    class TemporarilyUnavailableGemini:
+        settings = SimpleNamespace(google_api_key="configured")
+
+        def generate_tool_calls(self, *args, **kwargs):
+            raise GeminiServiceError("upstream_unavailable", "temporary provider failure")
+
+        def generate_response(self, *args, **kwargs):
+            return "Use the approved password-reset workflow and complete identity verification."
+
+    state = AgentService(TemporarilyUnavailableGemini()).run(
+        "conversation-rag-fallback",
+        "What is the password reset policy?",
+        [],
+    )
+    assert state["error"] is None
+    assert state["selected_tools"] == ["search_knowledge_base"]
+    assert state["source_citations"]
+    assert "approved password-reset workflow" in state["final_response"]
+
+
 def test_confirmation_is_conversation_scoped_and_idempotent():
     class NoKeyGemini:
         settings = SimpleNamespace(google_api_key=None)
@@ -233,7 +275,7 @@ def test_cancellation_resolves_proposal_without_ticket():
 
 def test_agent_endpoint_preserves_structured_response(monkeypatch):
     class FakeAgent:
-        def run(self, conversation_id, message, history):
+        def run(self, conversation_id, message, history, owner_id=None):
             return {
                 "conversation_id": conversation_id, "final_response": "I found a safe step.", "source_citations": [], "agent_activity_events": [{"event": "tool_completed", "label": "Completed search_knowledge_base", "detail": "Retrieved 1 relevant chunk."}], "tool_execution_results": [], "confirmation_status": "not_applicable", "issue_category": "network and connectivity", "proposed_priority": None, "target_response_time": None, "escalation_assessment": {}, "pending_ticket_proposal": None, "error": None,
             }
@@ -247,7 +289,7 @@ def test_agent_endpoint_preserves_structured_response(monkeypatch):
 
 def test_agent_endpoint_does_not_expose_full_tool_evidence(monkeypatch):
     class FakeAgent:
-        def run(self, conversation_id, message, history):
+        def run(self, conversation_id, message, history, owner_id=None):
             return {
                 "conversation_id": conversation_id,
                 "final_response": "Grounded response.",

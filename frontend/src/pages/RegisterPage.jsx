@@ -1,0 +1,14 @@
+import { useState } from "react";
+import { Eye, EyeOff, UserPlus } from "lucide-react";
+import { Link, useNavigate } from "react-router-dom";
+import { Button, StatusMessage } from "../components/ui";
+import { useAuth } from "../context/AuthContext";
+
+export default function RegisterPage() {
+  const { register, error, setError } = useAuth();
+  const navigate = useNavigate();
+  const [form, setForm] = useState({ full_name: "", email: "", password: "" });
+  const [showPassword, setShowPassword] = useState(false); const [busy, setBusy] = useState(false);
+  const submit = async (event) => { event.preventDefault(); setBusy(true); setError(""); try { await register(form); navigate("/", { replace: true }); } catch {} finally { setBusy(false); } };
+  return <div className="grid min-h-screen place-items-center bg-slate-50 px-6 py-12"><div className="w-full max-w-md"><div className="mb-8"><Link to="/login" className="font-bold text-slate-950">ResolveAI</Link><p className="mt-8 text-xs font-bold uppercase tracking-[0.2em] text-indigo-600">Create an account</p><h1 className="mt-3 text-4xl font-bold tracking-tight text-slate-950">Get started</h1><p className="mt-3 leading-7 text-slate-500">Create an employee account for your own assistant conversations and support tickets.</p></div><form onSubmit={submit} className="space-y-4 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8"><label className="block text-sm font-semibold text-slate-700">Full name<input className="field mt-2" autoComplete="name" value={form.full_name} onChange={(event) => setForm({ ...form, full_name: event.target.value })} required /></label><label className="block text-sm font-semibold text-slate-700">Email<input className="field mt-2" type="email" autoComplete="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} required /></label><label className="block text-sm font-semibold text-slate-700">Password<span className="relative mt-2 block"><input className="field pr-11" type={showPassword ? "text" : "password"} autoComplete="new-password" minLength="10" value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} required /><button type="button" onClick={() => setShowPassword((value) => !value)} className="absolute right-3 top-3 text-slate-400" aria-label={showPassword ? "Hide password" : "Show password"}>{showPassword ? <EyeOff size={18} /> : <Eye size={18} />}</button></span></label>{error && <StatusMessage>{error}</StatusMessage>}<Button className="w-full" disabled={busy} type="submit"><UserPlus size={17} />{busy ? "Creating account..." : "Create employee account"}</Button><p className="text-center text-sm text-slate-500">Already registered? <Link className="font-semibold text-indigo-600" to="/login">Sign in</Link></p></form></div></div>;
+}

@@ -4,7 +4,7 @@
 
 ResolveAI is a placement-ready, agentic AI IT support system. Employees will describe an IT issue, retrieve answers from an internal knowledge base, and escalate unresolved issues through AI-assisted support tickets.
 
-## Current phase: Phase 9 final testing and deployment preparation
+## Current phase: Phase 10.1 production security and authentication
 
 The completed foundation, knowledge base, and Gemini integration remain unchanged. This phase adds a local, provenance-aware RAG layer:
 
@@ -25,8 +25,9 @@ The completed foundation, knowledge base, and Gemini integration remain unchange
 - LangGraph StateGraph workflow with Gemini-selected support tools
 - Conversation-scoped, in-memory ticket proposal confirmation followed by SQLite persistence after approval
 - Persistent SQLite tickets and ticket history created only after explicit proposal approval
+- Phase 10.1 authentication with Argon2 password hashing, JWT HttpOnly cookies, CSRF protection, employee/admin RBAC, demo-session isolation, ticket ownership, process-local rate limits, Gemini budgeting, audit logging, and security regression tests
 
-Do not implement authentication, external notifications, dynamic PDF upload, or production admin dashboards in this phase.
+Do not deploy, add external notifications, dynamic PDF upload, or cloud database migration in this phase.
 
 ## Architecture
 
@@ -133,13 +134,17 @@ Full chunk text is kept in `retrieved_evidence` for final Gemini context. `sourc
 
 `backend/app/services/database.py` owns SQLite connections, schema initialization, foreign keys, and busy timeouts. `ticket_service.py` owns parameterized queries, atomic proposal creation, filters, statistics, status transitions, and history. The database path defaults to `backend/data/resolveai.db` and is ignored by Git. The frontend dashboard uses the ticket list, stats, detail, history, and status APIs; it does not contain sample ticket data.
 
+Phase 10.1 adds a `users` table and nullable `tickets.owner_user_id` migration. Existing ownerless tickets are preserved and visible only to administrators. Registered employees and temporary demo identities can access only their own tickets, conversations, and proposals. Authentication is cookie-based with a CSRF header for state-changing requests; access tokens must not be moved to localStorage. Public registration always creates `EMPLOYEE`; use `backend/scripts/create_admin.py` with environment variables to bootstrap an administrator.
+
+Protected endpoints include legacy chat, agent chat/confirmation, ticket APIs, knowledge-base reads, and reindexing. Health, auth registration/login/logout, and controlled demo creation remain public. The in-memory proposal store and process-local rate limiter require single-worker operation until shared storage is added.
+
 Tests:
 
 ```powershell
 .\backend\.venv\Scripts\python.exe -m pytest backend\tests -q
 ```
 
-The current suite reports 33 passing tests. The 25-case retrieval evaluation reports Hit@1 0.8400, Hit@5 0.8800, MRR 0.8600, correct document/page retrieval 1.0000, answer-grounding proxy 1.0000, citation validity 1.0000, and appropriate fallback 1.0000. A real Gemini smoke request for the low-priority installation scenario was attempted; the upstream service returned HTTP 503 during tool selection, so no unverified real-model result is recorded. Deterministic regression tests cover all four policy priorities, proposal confirmation, cancellation, persistence, and public tool-result redaction.
+The current Phase 10.1 suite reports 36 passing tests. The 25-case retrieval evaluation reports Hit@1 0.8400, Hit@5 0.8800, MRR 0.8600, correct document/page retrieval 1.0000, answer-grounding proxy 1.0000, citation validity 1.0000, and appropriate fallback 1.0000. A real Gemini smoke request for the low-priority installation scenario was attempted; the upstream service returned HTTP 503 during tool selection, so no unverified real-model result is recorded. Deterministic regression tests cover authentication, ownership isolation, all four policy priorities, proposal confirmation, cancellation, persistence, and public tool-result redaction.
 
 ## Phase 8 frontend architecture
 

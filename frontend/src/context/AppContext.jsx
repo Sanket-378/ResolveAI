@@ -1,11 +1,13 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../services/api";
+import { useAuth } from "./AuthContext";
 
 const AppContext = createContext(null);
 const WELCOME_MESSAGE = "Hi! I’m ResolveAI. Tell me what’s getting in your way, and I’ll help you work through it with safe, knowledge-base-aware guidance.";
 const newConversationId = () => (globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID() : `conversation-${Date.now()}`);
 
 export function AppProvider({ children }) {
+  const { user } = useAuth();
   const [health, setHealth] = useState({ state: "checking", label: "Checking backend" });
   const [knowledge, setKnowledge] = useState({ stats: null, documents: [], loading: true, error: "" });
   const [messages, setMessages] = useState([{ role: "assistant", content: WELCOME_MESSAGE }]);
@@ -33,8 +35,8 @@ export function AppProvider({ children }) {
 
   useEffect(() => {
     api.health().then(() => setHealth({ state: "online", label: "Backend connected" })).catch(() => setHealth({ state: "offline", label: "Backend unavailable" }));
-    loadKnowledge();
-  }, [loadKnowledge]);
+    if (user) loadKnowledge();
+  }, [loadKnowledge, user]);
 
   const loadTicketStats = useCallback(async () => {
     const stats = await api.ticketStats();
@@ -42,11 +44,12 @@ export function AppProvider({ children }) {
     return stats;
   }, []);
 
-  const sendMessage = useCallback(async (draft) => {
+  const sendMessage = useCallback(async (draft, { retry = false } = {}) => {
     const message = draft.trim();
     if (!message || isLoading) return false;
-    const history = messages.slice(-12).map(({ role, content }) => ({ role, content }));
-    setMessages((current) => [...current, { role: "user", content: message }]);
+    const historyMessages = retry ? messages.slice(0, -1) : messages;
+    const history = historyMessages.slice(-12).map(({ role, content }) => ({ role, content }));
+    if (!retry) setMessages((current) => [...current, { role: "user", content: message }]);
     setChatError("");
     setIsLoading(true);
     try {
@@ -63,6 +66,11 @@ export function AppProvider({ children }) {
       return false;
     } finally { setIsLoading(false); }
   }, [conversationId, isLoading, messages]);
+
+  const retryLastMessage = useCallback(async () => {
+    const failedMessage = [...messages].reverse().find((item) => item.role === "user");
+    return failedMessage ? sendMessage(failedMessage.content, { retry: true }) : false;
+  }, [messages, sendMessage]);
 
   const newConversation = useCallback(() => {
     setMessages([{ role: "assistant", content: WELCOME_MESSAGE }]);
@@ -84,7 +92,7 @@ export function AppProvider({ children }) {
     }
   }, [conversationId, loadTicketStats]);
 
-  const value = useMemo(() => ({ health, knowledge, messages, conversationId, isLoading, chatError, ticketStats, loadKnowledge, loadTicketStats, sendMessage, newConversation, confirmProposal, setChatError }), [health, knowledge, messages, conversationId, isLoading, chatError, ticketStats, loadKnowledge, loadTicketStats, sendMessage, newConversation, confirmProposal]);
+  const value = useMemo(() => ({ health, knowledge, messages, conversationId, isLoading, chatError, ticketStats, loadKnowledge, loadTicketStats, sendMessage, retryLastMessage, newConversation, confirmProposal, setChatError }), [health, knowledge, messages, conversationId, isLoading, chatError, ticketStats, loadKnowledge, loadTicketStats, sendMessage, retryLastMessage, newConversation, confirmProposal]);
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }
 

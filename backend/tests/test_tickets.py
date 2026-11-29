@@ -6,10 +6,12 @@ import pytest
 from app.core.config import Settings
 from app.services.database import initialize_database
 from app.services.ticket_service import TicketFilter, TicketService
+from app.services.database import connect
 from app.api import routes
 from app.main import app
 from app.services.agent_models import TicketProposal
 from fastapi.testclient import TestClient
+from tests.helpers import authenticated_client
 
 
 def make_settings(path: Path) -> Settings:
@@ -78,13 +80,17 @@ def test_confirmation_endpoint_persists_and_repeats_idempotently(monkeypatch, tm
                 raise ValueError("proposal mismatch")
             return item
 
-        def approve_with_persistence(self, conversation_id, proposal_id, persist):
+        def approve_with_persistence(self, conversation_id, proposal_id, persist, owner_id=None):
             ticket = persist(item.model_dump())
             return {"status": "ticket_created", "proposal": item.model_dump(), "ticket": ticket, "message": "created"}
 
     monkeypatch.setattr(routes, "ticket_service", service)
     monkeypatch.setattr(routes, "agent_service", FakeAgent())
-    client = TestClient(app)
+    client = authenticated_client()
+    user_id = client.get("/api/auth/me").json()["user"]["id"]
+    connection = connect(settings)
+    connection.execute("INSERT INTO users (id, full_name, email, password_hash, role, account_status, account_type, created_at, updated_at) VALUES (?, ?, ?, ?, 'EMPLOYEE', 'ACTIVE', 'REGISTERED', 'now', 'now')", (user_id, "Test Employee", f"local-{user_id}@example.test", "not-used"))
+    connection.close()
     payload = {"conversation_id": item.conversation_id, "proposal_id": item.proposal_id, "action": "approve"}
     first = client.post("/api/agent/confirm", json=payload)
     second = client.post("/api/agent/confirm", json=payload)

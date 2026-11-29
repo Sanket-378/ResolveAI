@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
 from datetime import datetime, timezone
 from typing import Any, Literal
@@ -11,6 +12,9 @@ from pydantic import BaseModel, Field
 
 from app.core.config import Settings, get_settings
 from app.services.database import connect, initialize_database
+
+
+audit_logger = logging.getLogger("resolveai.audit")
 
 
 STATUSES = ("Open", "In Progress", "Pending", "Resolved", "Closed")
@@ -51,7 +55,7 @@ class TicketService:
         item["escalation_required"] = bool(item["escalation_required"])
         return item
 
-    def create_from_proposal(self, proposal: dict[str, Any]) -> dict[str, Any]:
+    def create_from_proposal(self, proposal: dict[str, Any], owner_id: int | None = None) -> dict[str, Any]:
         required = ("proposal_id", "conversation_id", "title", "description", "category", "priority", "business_impact")
         if any(not str(proposal.get(field, "")).strip() for field in required):
             raise ValueError("The ticket proposal is incomplete.")
@@ -66,14 +70,15 @@ class TicketService:
                 return self._decode(existing)
             now = self._now()
             cursor = connection.execute(
-                """INSERT INTO tickets (ticket_id, proposal_id, conversation_id, title, issue_description, category, priority, business_impact, target_response_time, escalation_required, support_team, troubleshooting_steps, supporting_citations, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                ("PENDING", proposal["proposal_id"], proposal["conversation_id"], proposal["title"], proposal["description"], proposal["category"], proposal["priority"], proposal["business_impact"], proposal.get("target_response_time"), int(bool(proposal.get("escalation_required"))), proposal.get("recommended_team"), json.dumps(proposal.get("troubleshooting_attempted", [])), json.dumps(proposal.get("citations", [])), "Open", now, now),
+                """INSERT INTO tickets (ticket_id, proposal_id, conversation_id, title, issue_description, category, priority, business_impact, target_response_time, escalation_required, support_team, troubleshooting_steps, supporting_citations, status, created_at, updated_at, owner_user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                ("PENDING", proposal["proposal_id"], proposal["conversation_id"], proposal["title"], proposal["description"], proposal["category"], proposal["priority"], proposal["business_impact"], proposal.get("target_response_time"), int(bool(proposal.get("escalation_required"))), proposal.get("recommended_team"), json.dumps(proposal.get("troubleshooting_attempted", [])), json.dumps(proposal.get("citations", [])), "Open", now, now, owner_id if owner_id is not None else proposal.get("owner_id")),
             )
             ticket_id = f"RES-{cursor.lastrowid:04d}"
             connection.execute("UPDATE tickets SET ticket_id = ? WHERE id = ?", (ticket_id, cursor.lastrowid))
             connection.execute("INSERT INTO ticket_history (ticket_row_id, event_type, previous_status, new_status, event_description, created_at) VALUES (?, ?, ?, ?, ?, ?)", (cursor.lastrowid, "created", None, "Open", "Ticket created after explicit proposal approval.", now))
             row = connection.execute("SELECT * FROM tickets WHERE id = ?", (cursor.lastrowid,)).fetchone()
             connection.commit()
+            audit_logger.info("ticket_created ticket_id=%s owner_id=%s", row["ticket_id"], owner_id if owner_id is not None else proposal.get("owner_id"))
             return self._decode(row)
         except Exception:
             connection.rollback()
@@ -81,9 +86,12 @@ class TicketService:
         finally:
             connection.close()
 
-    def list_tickets(self, filters: TicketFilter) -> dict[str, Any]:
+    def list_tickets(self, filters: TicketFilter, owner_id: int | None = None, admin: bool = False) -> dict[str, Any]:
         clauses: list[str] = []
         values: list[Any] = []
+        if owner_id is not None and not admin:
+            clauses.append("owner_user_id = ?")
+            values.append(owner_id)
         for field in ("priority", "status", "category"):
             value = getattr(filters, field)
             if value:
@@ -105,12 +113,16 @@ class TicketService:
         finally:
             connection.close()
 
-    def stats(self) -> dict[str, Any]:
+    def stats(self, owner_id: int | None = None, admin: bool = False) -> dict[str, Any]:
         connection = connect(self.settings)
         try:
-            total = connection.execute("SELECT COUNT(*) FROM tickets").fetchone()[0]
-            rows = connection.execute("SELECT status, COUNT(*) AS count FROM tickets GROUP BY status").fetchall()
-            priority_rows = connection.execute("SELECT COUNT(*) FROM tickets WHERE priority = 'Critical' AND status NOT IN ('Resolved', 'Closed')").fetchone()[0]
+            owner_clause = " WHERE owner_user_id = ?" if owner_id is not None and not admin else ""
+            values = (owner_id,) if owner_clause else ()
+            total = connection.execute(f"SELECT COUNT(*) FROM tickets{owner_clause}", values).fetchone()[0]
+            rows = connection.execute(f"SELECT status, COUNT(*) AS count FROM tickets{owner_clause} GROUP BY status", values).fetchall()
+            critical_clause = (" AND owner_user_id = ?" if owner_clause else "")
+            priority_values = (owner_id,) if critical_clause else ()
+            priority_rows = connection.execute(f"SELECT COUNT(*) FROM tickets WHERE priority = 'Critical' AND status NOT IN ('Resolved', 'Closed'){critical_clause}", priority_values).fetchone()[0]
             result = {"total": total, "open": 0, "in_progress": 0, "pending": 0, "resolved": 0, "closed": 0, "critical_active": priority_rows}
             for row in rows:
                 result[row["status"].lower().replace(" ", "_")] = row["count"]
@@ -118,29 +130,40 @@ class TicketService:
         finally:
             connection.close()
 
-    def get(self, ticket_id: str) -> dict[str, Any] | None:
+    def get(self, ticket_id: str, owner_id: int | None = None, admin: bool = False) -> dict[str, Any] | None:
         connection = connect(self.settings)
         try:
-            row = connection.execute("SELECT * FROM tickets WHERE ticket_id = ?", (ticket_id,)).fetchone()
+            if owner_id is not None and not admin:
+                row = connection.execute("SELECT * FROM tickets WHERE ticket_id = ? AND owner_user_id = ?", (ticket_id, owner_id)).fetchone()
+            else:
+                row = connection.execute("SELECT * FROM tickets WHERE ticket_id = ?", (ticket_id,)).fetchone()
             return self._decode(row) if row else None
         finally:
             connection.close()
 
-    def history(self, ticket_id: str) -> list[dict[str, Any]]:
+    def history(self, ticket_id: str, owner_id: int | None = None, admin: bool = False) -> list[dict[str, Any]]:
         connection = connect(self.settings)
         try:
-            rows = connection.execute("SELECT h.* FROM ticket_history h JOIN tickets t ON t.id = h.ticket_row_id WHERE t.ticket_id = ? ORDER BY h.id ASC", (ticket_id,)).fetchall()
+            query = "SELECT h.* FROM ticket_history h JOIN tickets t ON t.id = h.ticket_row_id WHERE t.ticket_id = ?"
+            values: tuple[Any, ...] = (ticket_id,)
+            if owner_id is not None and not admin:
+                query += " AND t.owner_user_id = ?"
+                values += (owner_id,)
+            rows = connection.execute(query + " ORDER BY h.id ASC", values).fetchall()
             return [dict(row) for row in rows]
         finally:
             connection.close()
 
-    def update_status(self, ticket_id: str, new_status: str, note: str | None = None) -> dict[str, Any]:
+    def update_status(self, ticket_id: str, new_status: str, note: str | None = None, owner_id: int | None = None, admin: bool = False) -> dict[str, Any]:
         if new_status not in STATUSES:
             raise ValueError("Invalid ticket status.")
         connection = connect(self.settings)
         try:
             connection.execute("BEGIN IMMEDIATE")
-            row = connection.execute("SELECT * FROM tickets WHERE ticket_id = ?", (ticket_id,)).fetchone()
+            if owner_id is not None and not admin:
+                row = connection.execute("SELECT * FROM tickets WHERE ticket_id = ? AND owner_user_id = ?", (ticket_id, owner_id)).fetchone()
+            else:
+                row = connection.execute("SELECT * FROM tickets WHERE ticket_id = ?", (ticket_id,)).fetchone()
             if not row:
                 raise LookupError("Ticket not found.")
             old_status = row["status"]
@@ -154,6 +177,7 @@ class TicketService:
             connection.execute("INSERT INTO ticket_history (ticket_row_id, event_type, previous_status, new_status, event_description, created_at) VALUES (?, ?, ?, ?, ?, ?)", (row["id"], "status_changed", old_status, new_status, note or f"Status changed from {old_status} to {new_status}.", now))
             updated = connection.execute("SELECT * FROM tickets WHERE ticket_id = ?", (ticket_id,)).fetchone()
             connection.commit()
+            audit_logger.info("ticket_status_changed ticket_id=%s new_status=%s", ticket_id, new_status)
             return self._decode(updated)
         except Exception:
             connection.rollback()
