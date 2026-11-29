@@ -68,16 +68,23 @@ def test_in_memory_bearer_fallback_requires_csrf_for_mutations():
 
 
 def test_production_style_bearer_preflight_allows_required_headers():
-    response = _client().options(
-        "/api/agent/chat",
-        headers={
-            "Origin": "http://localhost:5173",
-            "Access-Control-Request-Method": "POST",
-            "Access-Control-Request-Headers": "authorization,content-type,x-csrf-token",
-        },
-    )
+    from app.main import app
+
+    original_origins = app.allow_origins
+    app.allow_origins = ["https://sanket-378.github.io"]
+    try:
+        response = _client().options(
+            "/api/agent/chat",
+            headers={
+                "Origin": "https://sanket-378.github.io",
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "authorization,content-type,x-csrf-token",
+            },
+        )
+    finally:
+        app.allow_origins = original_origins
     assert response.status_code == 200
-    assert response.headers["access-control-allow-origin"] == "http://localhost:5173"
+    assert response.headers["access-control-allow-origin"] == "https://sanket-378.github.io"
     assert "Authorization" in response.headers["access-control-allow-headers"]
 
 
