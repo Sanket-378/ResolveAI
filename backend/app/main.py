@@ -1,31 +1,28 @@
-import os
-
-from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routes import router
+from app.core.config import get_settings
+from app.services.database import initialize_database
 
-load_dotenv()
+settings = get_settings()
+initialize_database(settings)
 
-app = FastAPI(
+fastapi_app = FastAPI(
     title="ResolveAI API",
     description="Backend foundation for the ResolveAI IT support system.",
     version="0.1.0",
 )
 
-frontend_origins = os.getenv(
-    "FRONTEND_ORIGINS",
-    "http://localhost:5173,http://127.0.0.1:5173",
-).split(",")
+fastapi_app.include_router(router)
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=[origin.strip() for origin in frontend_origins],
+# Wrap the complete application so CORS headers are also present on errors
+# raised outside FastAPI's normal handled-exception path.
+app = CORSMiddleware(
+    fastapi_app,
+    allow_origins=list(settings.frontend_origins),
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PATCH", "OPTIONS"],
+    allow_headers=["Accept", "Content-Type"],
 )
-
-app.include_router(router)
 

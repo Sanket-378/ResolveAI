@@ -3,7 +3,12 @@ backend/.venv/
 __pycache__/
 *.py[cod]
 *.db
+backend/data/*.db
 backend/chroma_db/
+backend/data/chroma_db/*
+!backend/data/chroma_db/.gitkeep
+backend/.cache/
+backend/hf_cache/
 
 # Environment files
 .env
@@ -20,4 +25,6 @@ npm-debug.log*
 .idea/
 .DS_Store
 Thumbs.db
+
+
 

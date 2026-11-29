@@ -1,0 +1,154 @@
+{
+  "generated_by": "scripts\\generate_knowledge_base.py",
+  "documents": [
+    {
+      "document_id": "TECH-WIN-001",
+      "filename": "Windows_Troubleshooting.pdf",
+      "title": "Windows Troubleshooting",
+      "category": "technical",
+      "source_references": [
+        "https://support.microsoft.com/en-us/support/get-help/windows-troubleshooters",
+        "https://support.microsoft.com/en-us/windows/experience/performance-optimization/tips-to-improve-pc-performance-in-windows?linkId=180300671"
+      ],
+      "fictional": false
+    },
+    {
+      "document_id": "TECH-NET-002",
+      "filename": "WiFi_Connectivity.pdf",
+      "title": "Wi-Fi Connectivity",
+      "category": "technical",
+      "source_references": [
+        "https://support.microsoft.com/en-gb/windows/experience/connectivity-networking/fix-wi-fi-connection-issues-in-windows",
+        "https://support.microsoft.com/en-us/support/get-help/windows-troubleshooters"
+      ],
+      "fictional": false
+    },
+    {
+      "document_id": "TECH-NET-003",
+      "filename": "VPN_Troubleshooting.pdf",
+      "title": "VPN Troubleshooting",
+      "category": "technical",
+      "source_references": [
+        "https://learn.microsoft.com/en-us/troubleshoot/windows-server/networking/troubleshoot-remote-access-vpn-and-aovpn-guidance",
+        "https://learn.microsoft.com/en-us/troubleshoot/windows-client/networking/l2tp-ipsec-vpn-client-connection-issue"
+      ],
+      "fictional": false
+    },
+    {
+      "document_id": "TECH-WIN-004",
+      "filename": "Slow_Computer_Fixes.pdf",
+      "title": "Slow Computer Fixes",
+      "category": "technical",
+      "source_references": [
+        "https://support.microsoft.com/en-us/windows/experience/performance-optimization/tips-to-improve-pc-performance-in-windows?linkId=180300671",
+        "https://support.microsoft.com/en-us/support/get-help/windows-troubleshooters"
+      ],
+      "fictional": false
+    },
+    {
+      "document_id": "TECH-PRN-005",
+      "filename": "Printer_Troubleshooting.pdf",
+      "title": "Printer Troubleshooting",
+      "category": "technical",
+      "source_references": [
+        "https://support.microsoft.com/en-us/windows/hardware/printer/fix-printer-connection-and-printing-problems-in-windows",
+        "https://support.microsoft.com/en-us/windows/hardware/printer/fix-printing-problems-in-word-excel-or-other-apps"
+      ],
+      "fictional": false
+    },
+    {
+      "document_id": "TECH-M365-006",
+      "filename": "Outlook_Email_Issues.pdf",
+      "title": "Outlook Email Issues",
+      "category": "technical",
+      "source_references": [
+        "https://support.microsoft.com/en-us/outlook/issues-sending-and-receiving-email",
+        "https://support.microsoft.com/en-us/outlook/i-can-t-send-or-receive-messages-in-outlook"
+      ],
+      "fictional": false
+    },
+    {
+      "document_id": "TECH-M365-007",
+      "filename": "Microsoft_Teams_Issues.pdf",
+      "title": "Microsoft Teams Issues",
+      "category": "technical",
+      "source_references": [
+        "https://support.microsoft.com/en-us/teams/troubleshooting/i-can-t-reconnect-to-microsoft-teams",
+        "https://support.microsoft.com/en-gb/teams/platform/troubleshoot-in-microsoft-teams"
+      ],
+      "fictional": false
+    },
+    {
+      "document_id": "TECH-SW-008",
+      "filename": "Software_Installation.pdf",
+      "title": "Software Installation",
+      "category": "technical",
+      "source_references": [
+        "https://support.microsoft.com/en-us/support/get-help/windows-troubleshooters"
+      ],
+      "fictional": false
+    },
+    {
+      "document_id": "TECH-LNX-009",
+      "filename": "Linux_Troubleshooting.pdf",
+      "title": "Linux Troubleshooting",
+      "category": "technical",
+      "source_references": [
+        "https://ubuntu.com/tutorials/command-line-for-beginners",
+        "https://ubuntu.com/desktop/docs/en/latest/tutorial/the-linux-command-line-for-beginners/"
+      ],
+      "fictional": false
+    },
+    {
+      "document_id": "TECH-WEB-010",
+      "filename": "Browser_Troubleshooting.pdf",
+      "title": "Browser Troubleshooting",
+      "category": "technical",
+      "source_references": [
+        "https://support.mozilla.org/en-US/kb/troubleshoot-and-diagnose-firefox-problems",
+        "https://support.microsoft.com/en-us/support/get-help/windows-troubleshooters"
+      ],
+      "fictional": false
+    },
+    {
+      "document_id": "POLICY-IT-001",
+      "filename": "Company_IT_Policy.pdf",
+      "title": "Company IT Policy",
+      "category": "policies",
+      "source_references": [],
+      "fictional": true
+    },
+    {
+      "document_id": "POLICY-IT-002",
+      "filename": "Password_Reset_Policy.pdf",
+      "title": "Password Reset Policy",
+      "category": "policies",
+      "source_references": [],
+      "fictional": true
+    },
+    {
+      "document_id": "POLICY-IT-003",
+      "filename": "Ticket_Escalation_Policy.pdf",
+      "title": "Ticket Escalation Policy",
+      "category": "policies",
+      "source_references": [],
+      "fictional": true
+    },
+    {
+      "document_id": "POLICY-IT-004",
+      "filename": "Ticket_Priority_Guidelines.pdf",
+      "title": "Ticket Priority Guidelines",
+      "category": "policies",
+      "source_references": [],
+      "fictional": true
+    },
+    {
+      "document_id": "POLICY-IT-005",
+      "filename": "Employee_IT_Onboarding.pdf",
+      "title": "Employee IT Onboarding",
+      "category": "policies",
+      "source_references": [],
+      "fictional": true
+    }
+  ]
+}
