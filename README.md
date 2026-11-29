@@ -347,7 +347,7 @@ Generated databases, caches, virtual environments, `node_modules`, build output,
 ### Clone and configure
 
 ```powershell
-git clone <your-repository-url>
+git clone https://github.com/Sanket-378/ResolveAI.git
 cd ResolveAI
 Copy-Item .env.example .env
 ```
@@ -443,31 +443,31 @@ Open `http://localhost:5173`. Swagger UI is available at `http://127.0.0.1:8000/
 
 The main assistant workspace answers employee questions using the indexed knowledge base and provides guided prompts for common IT issues.
 
-![ResolveAI AI Support Assistant](dcs/screenshots/assistant.png.png)
+![ResolveAI AI Support Assistant](docs/screenshots/assistant.png)
 
 ### Agent Activity and Sources
 
 The assistant exposes a concise activity trail showing the support tools used and the retrieved evidence behind its response.
 
-![ResolveAI agent activity and retrieved sources](dcs/screenshots/agent-activity-sources.png.png)
+![ResolveAI agent activity and retrieved sources](docs/screenshots/agent-activity-sources.png)
 
 ### Support Ticket Dashboard
 
 The ticket dashboard gives support teams a filterable view of approved tickets, priorities, statuses, and response targets.
 
-![ResolveAI support ticket dashboard](dcs/screenshots/tickets-dashboard.png.png)
+![ResolveAI support ticket dashboard](docs/screenshots/tickets-dashboard.png)
 
 ### Ticket Details and Activity History
 
 The ticket details view combines issue context, business impact, supporting sources, status updates, and the durable activity history.
 
-![ResolveAI ticket details and activity history](dcs/screenshots/ticket-details.png.png)
+![ResolveAI ticket details and activity history](docs/screenshots/ticket-details.png)
 
 ### Knowledge Base Status
 
 The knowledge-base view shows indexing status, embedding dimensions, chunk totals, and the technical and policy documents available for retrieval.
 
-![ResolveAI knowledge base status](dcs/screenshots/knowledge-base.png.png)
+![ResolveAI knowledge base status](docs/screenshots/knowledge-base.png)
 
 ## Testing and evaluation
 
